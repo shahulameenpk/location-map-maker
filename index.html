@@ -406,6 +406,19 @@ function clipLine(pts) {
   for (let i = 0; i < pts.length - 1; i++) { const c = clipSeg(pts[i], pts[i + 1]); if (!c) { cur = null; continue; } if (!cur || c[2]) { cur = [c[0]]; out.push(cur); } cur.push(c[1]); if (c[3]) cur = null; }
   return out.filter(p => p.length > 1 && lineLen(p) > 0.5);
 }
+function clipPoly(pts) {            // Sutherland-Hodgman: keep only the part of a polygon inside the frame
+  const edges = [[0, 0, 1], [0, W, -1], [1, 0, 1], [1, H, -1]]; let out = pts;
+  for (const [ax, lim, sg] of edges) {
+    const inp = out; out = []; if (!inp.length) break;
+    const ins = p => (p[ax] - lim) * sg >= 0;
+    for (let i = 0; i < inp.length; i++) {
+      const a = inp[i], b = inp[(i + 1) % inp.length], ia = ins(a), ib = ins(b);
+      if (ia) out.push(a);
+      if (ia !== ib) { const t = (lim - a[ax]) / (b[ax] - a[ax]); out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]); }
+    }
+  }
+  return out;
+}
 function lineLen(p) { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; }
 function extend(p, d) {
   const q = p.map(x => x.slice()), n = q.length;
@@ -423,7 +436,8 @@ function textW(t, size, bold) { mctx.font = `${bold ? 'bold ' : ''}${size}px "${
 /* ---------- capture: map -> sketch coordinates ---------- */
 function capture() {
   if (!map || !$('#map').offsetWidth) return false;
-  const fr = frameRect(), k = W / fr.w, snap = {};
+  const fr = frameRect(); if (!(fr.w > 10)) return false;
+  const k = W / fr.w, snap = {};
   state.items.forEach(it => snap[it.id] = it.pts.map(p => { const c = map.latLngToContainerPoint(p); return [+((c.x - fr.x) * k).toFixed(2), +((c.y - fr.y) * k).toFixed(2)]; }));
   state.snap = snap; save(); return true;
 }
@@ -431,8 +445,10 @@ function capture() {
 /* ---------- sketch model: list of primitives in frame points ---------- */
 function buildSketch() {
   const S = state.snap || {}, out = [], F = state.form;
-  const off = g => state.offsets[g] || [0, 0];
-  const text = (x, y, t, o) => Object.assign({ t: 'text', x, y, text: t, size: 8.5, rot: 0, bold: false }, o, { w: textW(t, (o && o.size) || 8.5, o && o.bold) });
+  const lim = (v, m) => Math.max(-m, Math.min(m, v)) || 0;     // dragged items can never leave the frame by much
+  const off = g => { const o = state.offsets[g] || [0, 0]; return [lim(o[0], W), lim(o[1], H)]; };
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  const text = (x, y, t, o) => Object.assign({ t: 'text', x: cl(x, 4, W - 4), y: cl(y, 5, H - 5), text: t, size: 8.5, rot: 0, bold: false }, o, { w: textW(t, (o && o.size) || 8.5, o && o.bold) });
   const roads = state.items.filter(i => i.kind === 'road' && S[i.id] && S[i.id].length > 1).map(r => {
     const sp = ROAD[r.cls] || ROAD.minor; let pts = simplify(S[r.id], 0.7); if (pts.length < 2) return null;
     if (r.cls !== 'path') pts = extend(pts, sp.o / 2);
@@ -444,7 +460,8 @@ function buildSketch() {
   ['minor', 'main'].forEach(c => by(c).forEach(x => x.pieces.forEach(p => out.push({ t: 'line', pts: p, w: x.sp.i, color: '#FFFFFF', name: 'Road' }))));
   by('main').forEach(x => x.pieces.forEach(p => out.push({ t: 'line', pts: p, w: 0.9, color: '#000000', dash: 'dashdot', name: 'Centre line' })));
   state.items.filter(i => i.kind === 'plot' && S[i.id]).forEach(p => {
-    const pts = S[p.id]; out.push({ t: 'poly', pts, fill: '#808080', stroke: '#404040', w: 0.75, name: 'Plot' });
+    const pts = clipPoly(S[p.id]); if (pts.length < 3) return;
+    out.push({ t: 'poly', pts, fill: '#808080', stroke: '#404040', w: 0.75, name: 'Plot' });
     if (p.name) { const g = 'n' + p.id, o = off(g), cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, my = Math.max(...pts.map(q => q[1])); out.push({ t: 'group', g, kids: [text(cx + o[0], my + 9 + o[1], p.name)] }); }
   });
   roads.forEach(x => {
@@ -453,7 +470,7 @@ function buildSketch() {
     let a = m.ang; if (a > 90) a -= 180; if (a < -90) a += 180;
     const d = x.sp.o / 2 + 8;
     if (Math.abs(a) <= 50) { const r = a * Math.PI / 180; out.push({ t: 'group', g, kids: [text(m.x + Math.sin(r) * d + o[0], m.y - Math.cos(r) * d + o[1], x.r.name, { rot: Math.round(a) })] }); }
-    else { const t = text(0, 0, x.r.name); t.x = m.x + d + t.w / 2 + 2 + o[0]; t.y = m.y + o[1]; out.push({ t: 'group', g, kids: [t] }); }
+    else { const tw = textW(x.r.name, 8.5); out.push({ t: 'group', g, kids: [text(m.x + d + tw / 2 + 2 + o[0], m.y + o[1], x.r.name)] }); }
   });
   const inside = p => p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H;
   state.items.filter(i => i.kind === 'landmark' && S[i.id] && inside(S[i.id][0])).forEach(l => {
@@ -472,7 +489,7 @@ function buildSketch() {
     out.push({ t: 'group', g, kids });
   });
   { // compass
-    const o = off('compass'), cx = W - 48 + o[0], cy = 50 + o[1], P = a => a.map(q => [cx + q[0], cy + q[1]]), st = { stroke: '#000000', w: 0.75, name: 'Compass' };
+    const o = off('compass'), cx = cl(W - 48 + o[0], 40, W - 40), cy = cl(50 + o[1], 40, H - 40), P = a => a.map(q => [cx + q[0], cy + q[1]]), st = { stroke: '#000000', w: 0.75, name: 'Compass' };
     out.push({ t: 'group', g: 'compass', kids: [
       { t: 'circle', cx, cy, r: 39, fill: '#FFFFFF', name: 'Compass' },
       { t: 'circle', cx, cy, r: 17, fill: '#FFFFFF', stroke: '#000000', w: 1, name: 'Compass' },
@@ -482,7 +499,7 @@ function buildSketch() {
   }
   { // boundaries box
     const o = off('bounds'), w = 232, h = 112;
-    out.push({ t: 'group', g: 'bounds', kids: [{ t: 'box', x: W - w - 6 + o[0], y: H - h - 6 + o[1], w, h, paras: [
+    out.push({ t: 'group', g: 'bounds', kids: [{ t: 'box', x: cl(W - w - 6 + o[0], 0, W - w), y: cl(H - h - 6 + o[1], 0, H - h), w, h, paras: [
       { text: 'അതിരുകൾ', bold: true, u: true, size: 12 }, { text: 'കിഴക്ക് : ' + (F.east || ''), size: 9.5 }, { text: 'വടക്ക് : ' + (F.north || ''), size: 9.5 },
       { text: 'പടിഞ്ഞാറ് : ' + (F.west || ''), size: 9.5 }, { text: 'തെക്ക് : ' + (F.south || ''), size: 9.5 }] }] });
   }
@@ -506,6 +523,15 @@ function renderSketch() {
   svg.innerHTML = `<defs><marker id="ah" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z"/></marker></defs><rect width="${W}" height="${H}" fill="#fff"/>` + buildSketch().map(svgPrim).join('');
 }
 function refreshSketch() { if (document.body.dataset.tab === 'sketch') renderSketch(); }
+function outsideItems() {            // marked items that fall outside the red frame and so will not appear in the sketch
+  const S = state.snap || {}, inF = p => p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H;
+  return state.items.filter(it => S[it.id] && (it.kind === 'road' ? !clipLine(S[it.id]).length : it.kind === 'plot' ? clipPoly(S[it.id]).length < 3 : !inF(S[it.id][0])));
+}
+function warnOutside() {
+  const o = outsideItems(), plots = o.filter(i => i.kind === 'plot').length, others = o.filter(i => i.kind === 'landmark' || i.kind === 'dir').length;
+  if (!plots && !others) return '';
+  return (plots ? 'The plot is outside the red sketch frame, so it will NOT appear in the drawing. ' : '') + (others ? others + ' landmark / "leads to" mark(s) are outside the frame and will not appear. ' : '') + 'Go to the Map tab and move or zoom the map until they are inside the red frame.';
+}
 (function dragging() {
   const svg = $('#sketch'); let d = null;
   const pt = e => { const m = svg.getScreenCTM().inverse(); return [e.clientX * m.a + e.clientY * m.c + m.e, e.clientX * m.b + e.clientY * m.d + m.f]; };
@@ -638,6 +664,7 @@ function buildDocumentXml() {
 }
 async function buildDocx() {
   const f = esc(state.settings.font || 'Nirmala UI'), zip = new JSZip();
+  const zf = zip.file.bind(zip); zip.file = (n, d) => zf(n, d, { createFolders: false });
   zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
   zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
@@ -645,10 +672,11 @@ async function buildDocx() {
   zip.file('word/document.xml', buildDocumentXml());
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE' });
 }
-function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000); }
 $('#dl').onclick = async () => {
   if (document.body.dataset.tab === 'map') capture();
   if (!state.items.length && !confirm('Nothing is marked on the map yet. Download the form with an empty sketch?')) return;
+  const warn = warnOutside(); if (warn && !confirm(warn + '\n\nDownload anyway?')) return;
   const nm = (state.form.no || state.form.village || 'map').replace(/[\\/:*?"<>|]+/g, '-');
   try { download(await buildDocx(), `Location Map - ${nm}.docx`); } catch (e) { alert('Could not create the Word file: ' + e.message); }
 };
@@ -665,7 +693,7 @@ function setTab(t) {
   if (t === 'details' && window.innerWidth >= 900) t = 'map';
   document.body.dataset.tab = t; document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   if (t === 'map' && map) { placeFrame(); map.invalidateSize(); }
-  if (t === 'sketch') renderSketch();
+  if (t === 'sketch') { renderSketch(); const warn = warnOutside(); if (warn) setTimeout(() => alert(warn), 50); }
 }
 document.querySelectorAll('.tabbtn').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
