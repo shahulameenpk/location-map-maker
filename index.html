@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Location Map Maker</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:"Segoe UI","Nirmala UI",Roboto,sans-serif;font-size:14px;color:#1c2430;display:flex;flex-direction:column;background:#f3f5f8}
+header{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#17324d;color:#fff;flex-wrap:wrap}
+header h1{font-size:16px;margin:0 8px 0 0;font-weight:600}
+.tabs{display:flex;gap:4px}
+.tabbtn{background:#2a4a6b;color:#dbe6f1;border:0;padding:7px 14px;border-radius:6px;font-size:14px;cursor:pointer}
+.tabbtn.on{background:#fff;color:#17324d;font-weight:600}
+.spacer{flex:1}
+button{font:inherit;cursor:pointer}
+.btn{background:#fff;border:1px solid #b8c2cf;border-radius:6px;padding:6px 10px;color:#1c2430}
+.btn:hover{background:#eef3f8}
+.btn.on{background:#ffe9a8;border-color:#d39e00}
+.btn.primary{background:#1a7f4b;border-color:#1a7f4b;color:#fff;font-weight:600}
+.btn.primary:hover{background:#16693e}
+.btn.small{padding:3px 7px;font-size:13px}
+#wrap{flex:1;display:flex;min-height:0}
+#side{width:370px;flex:none;overflow:auto;background:#fff;border-right:1px solid #d5dbe3;padding:10px}
+#main{flex:1;min-width:0;display:flex;flex-direction:column}
+#mapview,#sketchview{display:none;flex:1;min-height:0;flex-direction:column}
+body[data-tab=map] #mapview{display:flex}
+body[data-tab=sketch] #sketchview{display:flex}
+@media(min-width:900px){.tabbtn[data-tab=details]{display:none}}
+@media(max-width:899px){
+  #side{display:none;width:100%;border:0}
+  body[data-tab=details] #side{display:block}
+  body[data-tab=details] #main{display:none}
+  header h1{font-size:14px;width:100%}
+}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;background:#fff;border-bottom:1px solid #d5dbe3;align-items:center}
+.toolbar .sep{width:1px;height:24px;background:#d5dbe3}
+#search{flex:1;min-width:150px;padding:6px 8px;border:1px solid #b8c2cf;border-radius:6px;font:inherit}
+#mapbox{position:relative;flex:1;min-height:0}
+#map{position:absolute;inset:0;background:#dde3ea}
+#frame{position:absolute;border:2px dashed #d11;pointer-events:none;z-index:500;box-shadow:0 0 0 2000px rgba(0,0,0,.18)}
+#frame span{position:absolute;left:4px;bottom:2px;font-size:11px;color:#d11;background:rgba(255,255,255,.85);padding:0 4px;border-radius:3px}
+#results{position:absolute;z-index:1000;left:8px;top:4px;background:#fff;border:1px solid #b8c2cf;border-radius:6px;max-width:min(420px,92%);box-shadow:0 4px 14px rgba(0,0,0,.2);display:none}
+#results div{padding:7px 10px;cursor:pointer;border-bottom:1px solid #eef1f4;font-size:13px}
+#results div:hover{background:#eef3f8}
+#drawbar{position:absolute;z-index:1000;left:50%;bottom:14px;transform:translateX(-50%);background:#fff;border:1px solid #d39e00;border-radius:8px;padding:8px 10px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:none;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%}
+#drawbar b{font-weight:600}
+#status{position:absolute;z-index:1000;right:8px;top:8px;background:#17324d;color:#fff;padding:6px 10px;border-radius:6px;display:none;max-width:70%;font-size:13px}
+h2{font-size:14px;margin:14px 0 6px;padding-bottom:4px;border-bottom:2px solid #17324d;color:#17324d}
+h2:first-child{margin-top:0}
+.f{display:grid;grid-template-columns:118px 1fr;gap:5px 6px;align-items:center}
+.f label{font-size:12.5px;color:#3d4a5a;line-height:1.2}
+.f label small{display:block;color:#7a8696}
+.f input,.f textarea,.f select,.row input,.row select{width:100%;padding:5px 6px;border:1px solid #b8c2cf;border-radius:5px;font:inherit;min-width:0}
+.f textarea{resize:vertical;min-height:70px}
+.row{display:flex;gap:4px;align-items:center;margin-bottom:4px;padding:3px;border-radius:5px}
+.row.hl{background:#fff3c9}
+.row .tag{flex:none;width:22px;text-align:center;font-size:15px}
+.row input[type=text]{flex:1}
+.row select{flex:none;width:86px}
+.row input[type=checkbox]{flex:none;width:auto}
+.hint{font-size:12px;color:#6a7686;margin:4px 0}
+.grp{font-size:12px;font-weight:600;color:#6a7686;margin:8px 0 3px;text-transform:uppercase;letter-spacing:.04em}
+#sketchscroll{flex:1;overflow:auto;padding:12px;display:flex;justify-content:center;align-items:flex-start}
+#sketch{background:#fff;border:1px solid #333;width:min(100%,900px,calc((100vh - 130px)*504/396));min-width:300px;height:auto;touch-action:pan-y}
+#sketch [data-g]{cursor:move;touch-action:none}
+.files{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.lm-ico{background:#1458b8;color:#fff;border-radius:10px;padding:1px 6px;font-size:11px;white-space:nowrap;border:1px solid #fff;transform:translate(-50%,-50%);display:inline-block}
+.dir-ico{background:#6b2fa0}
+.vtx{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #d11;margin:-7px 0 0 -7px}
+</style>
+</head>
+<body data-tab="map">
+<header>
+  <h1>Location Map Maker · ലൊക്കേഷൻ മാപ്പ്</h1>
+  <div class="tabs">
+    <button class="tabbtn" data-tab="map">1 · Map</button>
+    <button class="tabbtn" data-tab="details">2 · Details</button>
+    <button class="tabbtn" data-tab="sketch">3 · Sketch</button>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn primary" id="dl">⬇ Download Word</button>
+</header>
+<div id="wrap">
+  <aside id="side">
+    <h2>Document details</h2>
+    <div class="f" id="form"></div>
+    <h2>Items on the map</h2>
+    <div id="items"></div>
+    <h2>Settings &amp; files</h2>
+    <div class="f">
+      <label>Word font</label><input id="set-font" list="fonts"><datalist id="fonts"><option>Nirmala UI</option><option>MANDARAM</option><option>Meera</option><option>Manjari</option><option>Noto Sans Malayalam</option><option>Kartika</option></datalist>
+      <label>Page size</label><select id="set-page"><option value="A4">A4</option><option value="Letter">Letter</option></select>
+    </div>
+    <div class="files">
+      <button class="btn small" id="new">New map</button>
+      <button class="btn small" id="savep">Save project file</button>
+      <button class="btn small" id="openp">Open project file</button>
+      <input type="file" id="openf" accept=".json" hidden>
+    </div>
+    <p class="hint">Your work is saved automatically in this browser. Use "Save project file" to keep a copy or move it to another device.</p>
+  </aside>
+  <section id="main">
+    <div id="mapview">
+      <div class="toolbar">
+        <input id="search" placeholder="Search place, or paste coordinates / Google Maps link">
+        <button class="btn" id="go">Search</button>
+        <button class="btn" id="gps" title="Go to my current location">📍 My location</button>
+      </div>
+      <div class="toolbar">
+        <button class="btn" data-draw="plot">▰ Plot</button>
+        <button class="btn" data-draw="road">╱ Road</button>
+        <button class="btn" data-draw="landmark">◉ Landmark</button>
+        <button class="btn" data-draw="dir">➜ Leads to</button>
+        <span class="sep"></span>
+        <button class="btn" id="auto">⚡ Auto-detect roads</button>
+        <span class="sep"></span>
+        <button class="btn" id="shot">🖼 Trace a screenshot</button>
+        <button class="btn" id="live" style="display:none">🗺 Back to live map</button>
+        <input type="file" id="shotf" accept="image/*" hidden>
+      </div>
+      <div id="mapbox">
+        <div id="map"></div>
+        <div id="frame"><span>Sketch area: everything inside goes into the Word file</span></div>
+        <div id="results"></div>
+        <div id="status"></div>
+        <div id="drawbar"><span id="drawmsg"></span><button class="btn small" id="undo">Undo point</button><button class="btn small primary" id="finish">Finish</button><button class="btn small" id="cancel">Cancel</button></div>
+      </div>
+    </div>
+    <div id="sketchview">
+      <div class="toolbar">
+        <span class="hint" style="margin:0">Drag names, the compass and the boundaries box to move them. Change names in Details / Items.</span>
+        <div class="spacer"></div>
+        <button class="btn small" id="resetpos">Reset positions</button>
+      </div>
+      <div id="sketchscroll"><svg id="sketch" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    </div>
+  </section>
+</div>
+
+<script>
+'use strict';
+/* ---------- constants ---------- */
+const W = 504, H = 396;               // sketch frame in points (7in x 5.5in)
+const KEY = 'locmap.v1';
+const FIELDS = [
+  ['no', 'Number', 'നം', 'text'],
+  ['district', 'District', 'ജില്ല', 'text'],
+  ['taluk', 'Taluk', 'താലൂക്ക്', 'text'],
+  ['village', 'Village', 'വില്ലേജ്', 'text'],
+  ['block', 'Block', 'ബ്ലോക്ക്', 'text'],
+  ['resurvey', 'Re-survey no.', 'റിസ നം', 'text'],
+  ['area', 'Area', 'വിസ്തീർണ്ണം', 'text'],
+  ['owners', 'Owner(s)', 'one per line', 'area'],
+  ['docno', 'DOC NO', '', 'text'],
+  ['date', 'DTD (date)', '', 'text'],
+  ['sro', 'SRO', '', 'text'],
+  ['east', 'East', 'കിഴക്ക്', 'text'],
+  ['north', 'North', 'വടക്ക്', 'text'],
+  ['west', 'West', 'പടിഞ്ഞാറ്', 'text'],
+  ['south', 'South', 'തെക്ക്', 'text'],
+  ['office', 'Office to be produced at', 'ഹാജരാക്കേണ്ട ഓഫീസിന്റെ പേര്', 'text']
+];
+const KEEP = ['district', 'taluk', 'village', 'sro'];   // kept when starting a new map
+const ROAD = { main: { o: 16, i: 14.5 }, minor: { o: 9, i: 7.5 }, path: { o: 2, i: 0 } };
+const ICONS = {
+  dot: [['c', [12, 12], 4, 1]],
+  building: [['p', [[2, 10], [12, 3], [22, 10]], 1], ['p', [[4, 10], [20, 10], [20, 21], [4, 21]], 1], ['p', [[10, 15], [14, 15], [14, 21], [10, 21]], 0]],
+  school: [['p', [[11.5, 1], [12.5, 1], [12.5, 6], [11.5, 6]], 1], ['p', [[12.5, 1], [17, 2.5], [12.5, 4]], 1], ['p', [[1, 11], [12, 5], [23, 11]], 1], ['p', [[3, 11], [21, 11], [21, 21], [3, 21]], 1],
+    ['p', [[6, 13], [9, 13], [9, 16], [6, 16]], 0], ['p', [[15, 13], [18, 13], [18, 16], [15, 16]], 0], ['p', [[10.5, 15], [13.5, 15], [13.5, 21], [10.5, 21]], 0]],
+  temple: [['p', [[10, 2], [14, 2], [15, 6], [9, 6]], 1], ['p', [[7, 6.6], [17, 6.6], [19, 10], [5, 10]], 1], ['p', [[4, 10.6], [20, 10.6], [22, 14], [2, 14]], 1],
+    ['p', [[5, 14], [8, 14], [8, 21], [5, 21]], 1], ['p', [[10.5, 14], [13.5, 14], [13.5, 21], [10.5, 21]], 1], ['p', [[16, 14], [19, 14], [19, 21], [16, 21]], 1], ['p', [[2, 21], [22, 21], [22, 23], [2, 23]], 1]],
+  mosque: [['p', [[11.5, 2], [12.5, 2], [12.5, 6], [11.5, 6]], 1], ['c', [12, 10], 5, 1], ['p', [[5, 11], [19, 11], [19, 21], [5, 21]], 1],
+    ['p', [[1, 5], [4, 5], [4, 21], [1, 21]], 1], ['p', [[20, 5], [23, 5], [23, 21], [20, 21]], 1], ['p', [[10.5, 15], [13.5, 15], [13.5, 21], [10.5, 21]], 0]],
+  church: [['p', [[11.3, 0], [12.7, 0], [12.7, 7], [11.3, 7]], 1], ['p', [[9.5, 2], [14.5, 2], [14.5, 3.4], [9.5, 3.4]], 1], ['p', [[3, 12], [12, 6], [21, 12]], 1],
+    ['p', [[5, 12], [19, 12], [19, 21], [5, 21]], 1], ['p', [[10.5, 15], [13.5, 15], [13.5, 21], [10.5, 21]], 0]],
+  hospital: [['p', [[3, 3], [21, 3], [21, 21], [3, 21]], 1], ['p', [[10, 6], [14, 6], [14, 18], [10, 18]], 0], ['p', [[6, 10], [18, 10], [18, 14], [6, 14]], 0]],
+  bridge: [['l', [[2, 6], [6, 9], [18, 9], [22, 6]]], ['l', [[2, 18], [6, 15], [18, 15], [22, 18]]]]
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/* ---------- state ---------- */
+function blank(prev) {
+  const form = {}; FIELDS.forEach(f => form[f[0]] = '');
+  if (prev) KEEP.forEach(k => form[k] = prev.form[k] || '');
+  return { form, mode: 'live', image: null, view: prev ? prev.view : { c: [10.6, 76.3], z: 8 }, items: [], snap: {}, offsets: {},
+    settings: prev ? prev.settings : { font: 'Nirmala UI', page: 'A4' } };
+}
+let state = blank();
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items) state = Object.assign(blank(), s); } catch (e) {}
+let saveT;
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, state, { image: null, mode: 'live' }))); } catch (e2) {} }
+  }, 300);
+}
+
+/* ---------- form ---------- */
+function renderForm() {
+  $('#form').innerHTML = FIELDS.map(([k, en, ml, t]) =>
+    `<label>${en}<small>${ml}</small></label>` + (t === 'area' ? `<textarea data-k="${k}"></textarea>` : `<input data-k="${k}">`)).join('');
+  document.querySelectorAll('#form [data-k]').forEach(el => {
+    el.value = state.form[el.dataset.k] || '';
+    el.addEventListener('input', () => { state.form[el.dataset.k] = el.value; save(); refreshSketch(); });
+  });
+  $('#set-font').value = state.settings.font; $('#set-page').value = state.settings.page;
+}
+$('#set-font').addEventListener('input', e => { state.settings.font = e.target.value || 'Nirmala UI'; save(); refreshSketch(); });
+$('#set-page').addEventListener('change', e => { state.settings.page = e.target.value; save(); });
+
+/* ---------- item list ---------- */
+let hlId = null, editId = null;
+function renderItems() {
+  const groups = [['plot', 'Plot'], ['road', 'Roads'], ['landmark', 'Landmarks'], ['dir', 'Leads to']];
+  let h = '';
+  groups.forEach(([kind, title]) => {
+    const list = state.items.filter(i => i.kind === kind);
+    if (!list.length) return;
+    h += `<div class="grp">${title} (${list.length})</div>`;
+    list.forEach(it => {
+      h += `<div class="row${it.id === hlId ? ' hl' : ''}" data-id="${it.id}">`;
+      if (kind === 'road') h += `<input type="checkbox" data-f="showName" title="Show name in sketch" ${it.showName !== false ? 'checked' : ''}>
+        <input type="text" data-f="name" value="${esc(it.name)}" placeholder="Road name">
+        <select data-f="cls">${[['main', 'Main road'], ['minor', 'Small road'], ['path', 'By-lane']].map(o => `<option value="${o[0]}"${it.cls === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+        <button class="btn small" data-a="edit" title="Move points">✎</button>`;
+      else if (kind === 'plot') h += `<span class="tag">▰</span><input type="text" data-f="name" value="${esc(it.name)}" placeholder="Label (optional)">
+        <button class="btn small" data-a="edit" title="Move corners">✎</button>`;
+      else if (kind === 'landmark') h += `<input type="text" data-f="name" value="${esc(it.name)}" placeholder="Landmark name">
+        <select data-f="icon">${Object.keys(ICONS).map(o => `<option${it.icon === o ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+      else h += `<input type="text" data-f="name" value="${esc(it.name)}" placeholder="Place it leads to">
+        <select data-f="arrow">${[['', 'no arrow'], ['r', '→'], ['l', '←'], ['u', '↑'], ['d', '↓']].map(o => `<option value="${o[0]}"${it.arrow === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+      h += `<button class="btn small" data-a="del" title="Delete">🗑</button></div>`;
+    });
+  });
+  $('#items').innerHTML = h || '<p class="hint">Nothing yet. On the Map tab, mark the plot, then use "Auto-detect roads" or draw roads and landmarks yourself.</p>';
+}
+$('#items').addEventListener('input', e => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const it = state.items.find(i => i.id === row.dataset.id), f = e.target.dataset.f; if (!it || !f) return;
+  it[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  if (it.kind === 'road') it.auto = false;
+  save(); renderMap(); refreshSketch();
+});
+$('#items').addEventListener('click', e => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const a = e.target.dataset.a, id = row.dataset.id;
+  if (a === 'del') { state.items = state.items.filter(i => i.id !== id); delete state.snap[id]; if (editId === id) editId = null; save(); renderItems(); renderMap(); refreshSketch(); }
+  else if (a === 'edit') { editId = editId === id ? null : id; hlId = id; renderItems(); renderMap(); if (editId) { setTab('map'); toast('Drag the red points to move them. Tap a point to remove it. Press ✎ again when done.', 6000); } }
+});
+$('#items').addEventListener('focusin', e => { const row = e.target.closest('.row'); if (row && hlId !== row.dataset.id) { hlId = row.dataset.id; document.querySelectorAll('#items .row').forEach(r => r.classList.toggle('hl', r.dataset.id === hlId)); renderMap(); } });
+
+/* ---------- map ---------- */
+let map, itemLayer, tempLayer, gpsLayer, draw = null;
+function makeMap() {
+  if (map) map.remove();
+  const img = state.mode === 'image' && state.image;
+  if (img) {
+    map = L.map('map', { crs: L.CRS.Simple, minZoom: -5, maxZoom: 4, zoomSnap: 0.25, attributionControl: false });
+    const b = [[-state.image.h, 0], [0, state.image.w]];
+    L.imageOverlay(state.image.url, b).addTo(map); map.fitBounds(b);
+  } else {
+    map = L.map('map', { zoomSnap: 0.5, maxZoom: 20 });
+    const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
+    const osm = L.tileLayer(esri + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 18, attribution: '© Esri' });
+    const sat = L.layerGroup([
+      L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 18, attribution: 'Imagery © Esri' }),
+      L.tileLayer(esri + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 18 }),
+      L.tileLayer(esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 18 })]);
+    L.control.layers({ 'Street map (OpenStreetMap)': street, 'Street map (Esri)': osm, 'Satellite': sat }, null, { collapsed: true }).addTo(map);
+    map.setView(state.view.c, state.view.z);
+    map.on('moveend', () => { const c = map.getCenter(); state.view = { c: [c.lat, c.lng], z: map.getZoom() }; save(); });
+  }
+  itemLayer = L.layerGroup().addTo(map); tempLayer = L.layerGroup().addTo(map); gpsLayer = L.layerGroup().addTo(map);
+  map.on('click', onMapClick);
+  $('#live').style.display = img ? '' : 'none';
+  $('#auto').style.display = $('#gps').style.display = $('#go').style.display = $('#search').style.display = img ? 'none' : '';
+  placeFrame(); renderMap();
+}
+function placeFrame() {
+  const box = $('#mapbox'), bw = box.clientWidth, bh = box.clientHeight; if (!bw || !bh) return;
+  const w = Math.min(bw * 0.94, bh * 0.92 * W / H), h = w * H / W, f = $('#frame');
+  f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.left = (bw - w) / 2 + 'px'; f.style.top = (bh - h) / 2 + 'px';
+}
+window.addEventListener('resize', () => { placeFrame(); if (map) map.invalidateSize(); });
+function frameRect() { const f = $('#frame').getBoundingClientRect(), m = $('#map').getBoundingClientRect(); return { x: f.left - m.left, y: f.top - m.top, w: f.width, h: f.height }; }
+const ROADSTYLE = { main: { color: '#c62828', weight: 6 }, minor: { color: '#ef6c00', weight: 4 }, path: { color: '#444', weight: 3, dashArray: '4 6' } };
+function renderMap() {
+  if (!map) return;
+  itemLayer.clearLayers();
+  state.items.forEach(it => {
+    const hl = it.id === hlId, o = { interactive: false };
+    if (it.kind === 'road') L.polyline(it.pts, Object.assign(o, ROADSTYLE[it.cls] || ROADSTYLE.minor, hl ? { color: '#0b63ce', weight: 8 } : {}, { opacity: 0.85 })).addTo(itemLayer);
+    else if (it.kind === 'plot') L.polygon(it.pts, Object.assign(o, { color: hl ? '#0b63ce' : '#111', weight: 2, fillColor: '#222', fillOpacity: 0.55 })).addTo(itemLayer);
+    else L.marker(it.pts[0], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<span class="lm-ico${it.kind === 'dir' ? ' dir-ico' : ''}">${it.kind === 'dir' ? '➜ ' : ''}${esc(it.name || it.kind)}</span>` }) }).addTo(itemLayer);
+    if (it.id === editId && (it.kind === 'road' || it.kind === 'plot')) it.pts.forEach((p, idx) => {
+      const m = L.marker(p, { draggable: true, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="vtx"></div>' }) }).addTo(itemLayer);
+      m.on('dragend', () => { const ll = m.getLatLng(); it.pts[idx] = [ll.lat, ll.lng]; it.auto = false; save(); renderMap(); });
+      m.on('click', ev => { L.DomEvent.stop(ev); if (it.pts.length > (it.kind === 'plot' ? 3 : 2)) { it.pts.splice(idx, 1); it.auto = false; save(); renderMap(); } });
+    });
+  });
+}
+function toast(msg, ms) { const s = $('#status'); s.textContent = msg; s.style.display = msg ? 'block' : 'none'; clearTimeout(toast.t); if (msg && ms !== 0) toast.t = setTimeout(() => s.style.display = 'none', ms || 3500); }
+
+/* drawing */
+const DRAWMSG = { plot: '<b>Plot:</b> tap each corner of the plot (or tap once for a small box), then Finish.', road: '<b>Road:</b> tap points along the road, then Finish.',
+  landmark: '<b>Landmark:</b> tap its position.', dir: '<b>Leads to:</b> tap where the place name should appear (usually where a road leaves the sketch).' };
+function startDraw(kind) {
+  cancelDraw(); editId = null; draw = { kind, pts: [] };
+  document.querySelectorAll('[data-draw]').forEach(b => b.classList.toggle('on', b.dataset.draw === kind));
+  $('#drawmsg').innerHTML = DRAWMSG[kind]; $('#drawbar').style.display = 'flex';
+  const multi = kind === 'plot' || kind === 'road'; $('#undo').style.display = $('#finish').style.display = multi ? '' : 'none';
+  $('#map').style.cursor = 'crosshair'; renderMap();
+}
+function cancelDraw() { draw = null; if (tempLayer) tempLayer.clearLayers(); $('#drawbar').style.display = 'none'; $('#map').style.cursor = ''; document.querySelectorAll('[data-draw]').forEach(b => b.classList.remove('on')); }
+function drawTemp() {
+  tempLayer.clearLayers(); if (!draw) return;
+  if (draw.pts.length > 1) (draw.kind === 'plot' ? L.polygon : L.polyline)(draw.pts, { color: '#0b63ce', weight: 3, dashArray: '6 4', interactive: false }).addTo(tempLayer);
+  draw.pts.forEach(p => L.circleMarker(p, { radius: 4, color: '#0b63ce', fillOpacity: 1, interactive: false }).addTo(tempLayer));
+}
+function onMapClick(e) {
+  $('#results').style.display = 'none';
+  if (!draw) return;
+  const ll = [e.latlng.lat, e.latlng.lng];
+  if (draw.kind === 'landmark' || draw.kind === 'dir') {
+    const kind = draw.kind, name = prompt(kind === 'dir' ? 'Name of the place this road leads to:' : 'Landmark name:');
+    cancelDraw(); if (!name) return;
+    addItem(kind === 'dir' ? { kind, pts: [ll], name, arrow: '' } : { kind, pts: [ll], name, icon: 'dot' });
+  } else { draw.pts.push(ll); drawTemp(); }
+}
+function addItem(it) { it.id = uid(); state.items.push(it); hlId = it.id; save(); renderItems(); renderMap(); return it; }
+$('#undo').onclick = () => { if (draw) { draw.pts.pop(); drawTemp(); } };
+$('#cancel').onclick = cancelDraw;
+$('#finish').onclick = () => {
+  if (!draw) return;
+  let pts = draw.pts;
+  if (draw.kind === 'plot') {
+    if (pts.length === 1) { const c = map.latLngToContainerPoint(pts[0]), r = 12; pts = [[-r, -r], [r, -r], [r, r], [-r, r]].map(d => { const l = map.containerPointToLatLng([c.x + d[0], c.y + d[1]]); return [l.lat, l.lng]; }); }
+    else if (pts.length < 3) return toast('Tap at least 3 corners, or just 1 for a small box.');
+    cancelDraw(); addItem({ kind: 'plot', pts, name: '' });
+  } else {
+    if (pts.length < 2) return toast('Tap at least 2 points along the road.');
+    cancelDraw(); addItem({ kind: 'road', pts, name: '', cls: 'minor', showName: true });
+  }
+};
+document.querySelectorAll('[data-draw]').forEach(b => b.onclick = () => draw && draw.kind === b.dataset.draw ? cancelDraw() : startDraw(b.dataset.draw));
+
+/* search + gps */
+function parseLL(q) {
+  const m = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/) || q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return m ? [+m[1], +m[2]] : null;
+}
+async function search() {
+  const q = $('#search').value.trim(); if (!q) return;
+  const ll = parseLL(q);
+  if (ll) { map.setView(ll, 18); gpsLayer.clearLayers(); L.circleMarker(ll, { radius: 7, color: '#d11', interactive: false }).addTo(gpsLayer); return; }
+  if (/goo\.gl|maps\.app/.test(q)) return toast('Short Google links cannot be read. Open the link, then copy the full address-bar link or the coordinates.', 7000);
+  toast('Searching…', 0);
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=in&q=' + encodeURIComponent(q)), j = await r.json();
+    toast('');
+    const box = $('#results');
+    if (!j.length) return toast('No place found. Try a nearby town name, or paste coordinates from Google Maps.', 6000);
+    box.innerHTML = j.map((p, i) => `<div data-i="${i}">${esc(p.display_name)}</div>`).join(''); box.style.display = 'block';
+    box.onclick = ev => { const p = j[ev.target.dataset.i]; if (!p) return; map.setView([+p.lat, +p.lon], 17); box.style.display = 'none'; };
+  } catch (e) { toast('Search failed. Check the internet connection.', 5000); }
+}
+$('#go').onclick = search; $('#search').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+$('#gps').onclick = () => {
+  if (!navigator.geolocation) return toast('This browser cannot give a location.');
+  toast('Finding your location…', 0);
+  navigator.geolocation.getCurrentPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude]; toast('Location found (accuracy about ' + Math.round(p.coords.accuracy) + ' m).');
+    map.setView(ll, 18); gpsLayer.clearLayers(); L.circleMarker(ll, { radius: 8, color: '#0b63ce', fillOpacity: 0.6, interactive: false }).addTo(gpsLayer);
+  }, err => toast(err.code === 1 ? 'Location permission was refused. Allow location for this page and try again.' : 'Could not get the location. On a phone this needs the tool to be opened from an https link.', 7000),
+  { enableHighAccuracy: true, timeout: 15000 });
+};
+
+/* ---------- geometry helpers ---------- */
+function dpIdx(p, tol) {            // Douglas-Peucker, returns kept indices
+  if (p.length < 3) return p.map((_, i) => i);
+  const keep = new Array(p.length).fill(false); keep[0] = keep[p.length - 1] = true; const st = [[0, p.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let md = 0, mi = -1; const ax = p[a][0], ay = p[a][1], dx = p[b][0] - ax, dy = p[b][1] - ay, L2 = dx * dx + dy * dy;
+    for (let i = a + 1; i < b; i++) { let t = L2 ? ((p[i][0] - ax) * dx + (p[i][1] - ay) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(p[i][0] - ax - t * dx, p[i][1] - ay - t * dy); if (d > md) { md = d; mi = i; } }
+    if (md > tol) { keep[mi] = true; st.push([a, mi], [mi, b]); }
+  }
+  return p.map((_, i) => i).filter(i => keep[i]);
+}
+const simplify = (p, tol) => dpIdx(p, tol).map(i => p[i]);
+function clipSeg(a, b) {
+  let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1], p = [-dx, dx, -dy, dy], q = [a[0], W - a[0], a[1], H - a[1]];
+  for (let i = 0; i < 4; i++) { if (p[i] === 0) { if (q[i] < 0) return null; } else { const r = q[i] / p[i]; if (p[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; } } }
+  return [[a[0] + t0 * dx, a[1] + t0 * dy], [a[0] + t1 * dx, a[1] + t1 * dy], t0 > 0, t1 < 1];
+}
+function clipLine(pts) {
+  const out = []; let cur = null;
+  for (let i = 0; i < pts.length - 1; i++) { const c = clipSeg(pts[i], pts[i + 1]); if (!c) { cur = null; continue; } if (!cur || c[2]) { cur = [c[0]]; out.push(cur); } cur.push(c[1]); if (c[3]) cur = null; }
+  return out.filter(p => p.length > 1 && lineLen(p) > 0.5);
+}
+function lineLen(p) { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; }
+function extend(p, d) {
+  const q = p.map(x => x.slice()), n = q.length;
+  const ex = (a, b) => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; a[0] += (a[0] - b[0]) / l * d; a[1] += (a[1] - b[1]) / l * d; };
+  ex(q[0], p[1]); ex(q[n - 1], p[n - 2]); return q;
+}
+function midOf(p) {
+  let t = lineLen(p) / 2;
+  for (let i = 1; i < p.length; i++) { const d = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (t <= d && d > 0) { const f = t / d; return { x: p[i - 1][0] + f * (p[i][0] - p[i - 1][0]), y: p[i - 1][1] + f * (p[i][1] - p[i - 1][1]), ang: Math.atan2(p[i][1] - p[i - 1][1], p[i][0] - p[i - 1][0]) * 180 / Math.PI }; } t -= d; }
+  return { x: p[0][0], y: p[0][1], ang: 0 };
+}
+const mctx = document.createElement('canvas').getContext('2d');
+function textW(t, size, bold) { mctx.font = `${bold ? 'bold ' : ''}${size}px "${state.settings.font}","Nirmala UI",sans-serif`; return mctx.measureText(t).width; }
+
+/* ---------- capture: map -> sketch coordinates ---------- */
+function capture() {
+  if (!map || !$('#map').offsetWidth) return false;
+  const fr = frameRect(), k = W / fr.w, snap = {};
+  state.items.forEach(it => snap[it.id] = it.pts.map(p => { const c = map.latLngToContainerPoint(p); return [+((c.x - fr.x) * k).toFixed(2), +((c.y - fr.y) * k).toFixed(2)]; }));
+  state.snap = snap; save(); return true;
+}
+
+/* ---------- sketch model: list of primitives in frame points ---------- */
+function buildSketch() {
+  const S = state.snap || {}, out = [], F = state.form;
+  const off = g => state.offsets[g] || [0, 0];
+  const text = (x, y, t, o) => Object.assign({ t: 'text', x, y, text: t, size: 8.5, rot: 0, bold: false }, o, { w: textW(t, (o && o.size) || 8.5, o && o.bold) });
+  const roads = state.items.filter(i => i.kind === 'road' && S[i.id] && S[i.id].length > 1).map(r => {
+    const sp = ROAD[r.cls] || ROAD.minor; let pts = simplify(S[r.id], 0.7); if (pts.length < 2) return null;
+    if (r.cls !== 'path') pts = extend(pts, sp.o / 2);
+    return { r, sp, pieces: clipLine(pts) };
+  }).filter(x => x && x.pieces.length);
+  const by = c => roads.filter(x => x.r.cls === c);
+  by('path').forEach(x => x.pieces.forEach(p => out.push({ t: 'line', pts: p, w: 2, color: '#8a8a8a', dash: 'dot', name: 'By-lane' })));
+  ['minor', 'main'].forEach(c => by(c).forEach(x => x.pieces.forEach(p => out.push({ t: 'line', pts: p, w: x.sp.o, color: '#000000', name: 'Road edge' }))));
+  ['minor', 'main'].forEach(c => by(c).forEach(x => x.pieces.forEach(p => out.push({ t: 'line', pts: p, w: x.sp.i, color: '#FFFFFF', name: 'Road' }))));
+  by('main').forEach(x => x.pieces.forEach(p => out.push({ t: 'line', pts: p, w: 0.9, color: '#000000', dash: 'dashdot', name: 'Centre line' })));
+  state.items.filter(i => i.kind === 'plot' && S[i.id]).forEach(p => {
+    const pts = S[p.id]; out.push({ t: 'poly', pts, fill: '#808080', stroke: '#404040', w: 0.75, name: 'Plot' });
+    if (p.name) { const g = 'n' + p.id, o = off(g), cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, my = Math.max(...pts.map(q => q[1])); out.push({ t: 'group', g, kids: [text(cx + o[0], my + 9 + o[1], p.name)] }); }
+  });
+  roads.forEach(x => {
+    if (!x.r.name || x.r.showName === false) return;
+    const piece = x.pieces.slice().sort((a, b) => lineLen(b) - lineLen(a))[0], m = midOf(piece), g = 'n' + x.r.id, o = off(g);
+    let a = m.ang; if (a > 90) a -= 180; if (a < -90) a += 180;
+    const d = x.sp.o / 2 + 8;
+    if (Math.abs(a) <= 50) { const r = a * Math.PI / 180; out.push({ t: 'group', g, kids: [text(m.x + Math.sin(r) * d + o[0], m.y - Math.cos(r) * d + o[1], x.r.name, { rot: Math.round(a) })] }); }
+    else { const t = text(0, 0, x.r.name); t.x = m.x + d + t.w / 2 + 2 + o[0]; t.y = m.y + o[1]; out.push({ t: 'group', g, kids: [t] }); }
+  });
+  const inside = p => p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H;
+  state.items.filter(i => i.kind === 'landmark' && S[i.id] && inside(S[i.id][0])).forEach(l => {
+    const [x, y] = S[l.id][0], k = 0.75, tr = q => [x + (q[0] - 12) * k, y + (q[1] - 12) * k];
+    (ICONS[l.icon] || ICONS.dot).forEach(s => {
+      if (s[0] === 'p') out.push({ t: 'poly', pts: s[1].map(tr), fill: s[2] ? '#000000' : '#FFFFFF', name: 'Landmark' });
+      else if (s[0] === 'c') out.push({ t: 'circle', cx: tr(s[1])[0], cy: tr(s[1])[1], r: s[2] * k, fill: '#000000', name: 'Landmark' });
+      else out.push({ t: 'line', pts: s[1].map(tr), w: 1.1, color: '#000000', name: 'Landmark' });
+    });
+    if (l.name) { const g = 'n' + l.id, o = off(g); out.push({ t: 'group', g, kids: [text(x + o[0], y - 16 + o[1], l.name)] }); }
+  });
+  state.items.filter(i => i.kind === 'dir' && S[i.id] && inside(S[i.id][0]) && i.name).forEach(d => {
+    const g = 'n' + d.id, o = off(g), x = S[d.id][0][0] + o[0], y = S[d.id][0][1] + o[1], t = text(x, y, d.name, { size: 9 }), kids = [t], L = 18;
+    const A = { r: [[x - L, y + 10], [x + L, y + 10]], l: [[x + L, y + 10], [x - L, y + 10]], u: [[x + t.w / 2 + 8, y + L / 2 + 4], [x + t.w / 2 + 8, y - L / 2 - 4]], d: [[x + t.w / 2 + 8, y - L / 2 - 4], [x + t.w / 2 + 8, y + L / 2 + 4]] }[d.arrow];
+    if (A) kids.push({ t: 'line', pts: A, w: 1, color: '#000000', arrow: true, name: 'Arrow' });
+    out.push({ t: 'group', g, kids });
+  });
+  { // compass
+    const o = off('compass'), cx = W - 48 + o[0], cy = 50 + o[1], P = a => a.map(q => [cx + q[0], cy + q[1]]), st = { stroke: '#000000', w: 0.75, name: 'Compass' };
+    out.push({ t: 'group', g: 'compass', kids: [
+      { t: 'circle', cx, cy, r: 39, fill: '#FFFFFF', name: 'Compass' },
+      { t: 'circle', cx, cy, r: 17, fill: '#FFFFFF', stroke: '#000000', w: 1, name: 'Compass' },
+      Object.assign({ t: 'poly', pts: P([[25, 0], [0, 4.5], [0, -4.5]]), fill: '#FFFFFF' }, st), Object.assign({ t: 'poly', pts: P([[-25, 0], [0, 4.5], [0, -4.5]]), fill: '#FFFFFF' }, st),
+      Object.assign({ t: 'poly', pts: P([[0, 25], [4.5, 0], [-4.5, 0]]), fill: '#FFFFFF' }, st), Object.assign({ t: 'poly', pts: P([[0, -25], [4.5, 0], [-4.5, 0]]), fill: '#000000' }, st),
+      text(cx, cy - 32, 'N', { bold: true, size: 9 }), text(cx, cy + 32, 'S', { bold: true, size: 8 }), text(cx + 32, cy, 'E', { bold: true, size: 8 }), text(cx - 32, cy, 'W', { bold: true, size: 8 })] });
+  }
+  { // boundaries box
+    const o = off('bounds'), w = 232, h = 112;
+    out.push({ t: 'group', g: 'bounds', kids: [{ t: 'box', x: W - w - 6 + o[0], y: H - h - 6 + o[1], w, h, paras: [
+      { text: 'അതിരുകൾ', bold: true, u: true, size: 12 }, { text: 'കിഴക്ക് : ' + (F.east || ''), size: 9.5 }, { text: 'വടക്ക് : ' + (F.north || ''), size: 9.5 },
+      { text: 'പടിഞ്ഞാറ് : ' + (F.west || ''), size: 9.5 }, { text: 'തെക്ക് : ' + (F.south || ''), size: 9.5 }] }] });
+  }
+  return out;
+}
+
+/* ---------- SVG preview ---------- */
+const d2 = n => +n.toFixed(2);
+function svgPrim(p) {
+  const font = `font-family='"${esc(state.settings.font)}","Nirmala UI",sans-serif'`;
+  if (p.t === 'group') return `<g data-g="${p.g}">${p.kids.map(svgPrim).join('')}</g>`;
+  if (p.t === 'line') return `<polyline points="${p.pts.map(q => d2(q[0]) + ',' + d2(q[1])).join(' ')}" fill="none" stroke="${p.color}" stroke-width="${p.w}" stroke-linejoin="round"${p.dash === 'dot' ? ' stroke-dasharray="2 2"' : p.dash === 'dashdot' ? ' stroke-dasharray="8 3 1.5 3"' : ''}${p.arrow ? ' marker-end="url(#ah)"' : ''}/>`;
+  if (p.t === 'poly') return `<polygon points="${p.pts.map(q => d2(q[0]) + ',' + d2(q[1])).join(' ')}" fill="${p.fill}"${p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w}"` : ''}/>`;
+  if (p.t === 'circle') return `<circle cx="${d2(p.cx)}" cy="${d2(p.cy)}" r="${p.r}" fill="${p.fill}"${p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w}"` : ''}/>`;
+  if (p.t === 'text') return `<text x="${d2(p.x)}" y="${d2(p.y)}" text-anchor="middle" dominant-baseline="central" font-size="${p.size}" ${font}${p.bold ? ' font-weight="bold"' : ''}${p.rot ? ` transform="rotate(${p.rot} ${d2(p.x)} ${d2(p.y)})"` : ''} style="paint-order:stroke" stroke="#fff" stroke-width="2.5" stroke-linejoin="round">${esc(p.text)}</text>`;
+  if (p.t === 'box') return `<foreignObject x="${d2(p.x)}" y="${d2(p.y)}" width="${p.w}" height="${p.h + 40}"><div xmlns="http://www.w3.org/1999/xhtml" style='font-family:"${esc(state.settings.font)}","Nirmala UI",sans-serif;line-height:1.35;color:#000;padding:2px 3px;background:#fff'>${p.paras.map(a => `<div style="font-size:${a.size}px;${a.bold ? 'font-weight:bold;' : ''}${a.u ? 'text-decoration:underline;' : ''}margin-bottom:3px">${esc(a.text)}</div>`).join('')}</div></foreignObject>`;
+  return '';
+}
+function renderSketch() {
+  const svg = $('#sketch'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `<defs><marker id="ah" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z"/></marker></defs><rect width="${W}" height="${H}" fill="#fff"/>` + buildSketch().map(svgPrim).join('');
+}
+function refreshSketch() { if (document.body.dataset.tab === 'sketch') renderSketch(); }
+(function dragging() {
+  const svg = $('#sketch'); let d = null;
+  const pt = e => { const m = svg.getScreenCTM().inverse(); return [e.clientX * m.a + e.clientY * m.c + m.e, e.clientX * m.b + e.clientY * m.d + m.f]; };
+  svg.addEventListener('pointerdown', e => { const g = e.target.closest('[data-g]'); if (!g) return; e.preventDefault(); d = { g, id: g.dataset.g, s: pt(e), dx: 0, dy: 0 }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => { if (!d) return; const p = pt(e); d.dx = p[0] - d.s[0]; d.dy = p[1] - d.s[1]; d.g.setAttribute('transform', `translate(${d.dx} ${d.dy})`); });
+  const end = () => { if (!d) return; const o = state.offsets[d.id] || [0, 0]; state.offsets[d.id] = [d2(o[0] + d.dx), d2(o[1] + d.dy)]; d = null; save(); renderSketch(); };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+})();
+$('#resetpos').onclick = () => { state.offsets = {}; save(); renderSketch(); };
+
+/* ---------- auto-detect from OpenStreetMap ---------- */
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const roadCls = h => /^(motorway|trunk|primary|secondary|tertiary)(_link)?$/.test(h) ? 'main' : /^(residential|unclassified|living_street|road)$/.test(h) ? 'minor' : /^(service|track|path)$/.test(h) ? 'path' : null;
+async function autoDetect() {
+  if (state.mode !== 'live') return;
+  const fr = frameRect(), a = map.containerPointToLatLng([fr.x, fr.y + fr.h]), b = map.containerPointToLatLng([fr.x + fr.w, fr.y]);
+  if (map.distance(a, b) > 4000) return toast('Zoom in first: the sketch area should be under about 3 km wide.', 5000);
+  const bb = `${a.lat},${a.lng},${b.lat},${b.lng}`;
+  toast('Reading roads from OpenStreetMap… this can take up to a minute.', 0);
+  // public servers are sometimes busy: ask all of them and use the first good answer
+  const ask = async (q, ms) => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      return await Promise.any(OVERPASS.map(async url => {
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+        if (!r.ok) throw new Error(r.status); const j = await r.json(); if (!j || !Array.isArray(j.elements)) throw new Error('bad'); return j;
+      }));
+    } catch (e) { return null; } finally { clearTimeout(timer); ctl.abort(); }
+  };
+  const [rd, po] = await Promise.all([
+    ask(`[out:json][timeout:40];way["highway"](${bb});out geom;`, 50000),
+    ask(`[out:json][timeout:40];(node["amenity"]["name"](${bb});way["amenity"]["name"](${bb}););out geom;`, 50000)]);
+  if (!rd) return toast('The free road service is busy right now. Try again in a minute, or draw the roads by hand.', 8000);
+  const POI = /^(school|college|place_of_worship|hospital|clinic|bank|post_office|police|bus_station|townhall|community_centre|library|fuel)$/;
+  const data = { elements: rd.elements.concat(po ? po.elements.filter(e => e.tags && POI.test(e.tags.amenity || '')) : []) };
+  const nm = t => t['name:ml'] || t.name || t.ref || '';
+  let ways = []; const pois = [];
+  data.elements.forEach(el => {
+    const t = el.tags || {};
+    if (el.type === 'way' && t.highway) { const c = roadCls(t.highway); if (c && el.geometry) ways.push({ name: nm(t), cls: c, pts: el.geometry.map(g => [g.lat, g.lon]) }); return; }
+    const ll = el.type === 'node' ? [el.lat, el.lon] : el.bounds ? [(el.bounds.minlat + el.bounds.maxlat) / 2, (el.bounds.minlon + el.bounds.maxlon) / 2] : null;
+    if (ll && nm(t)) pois.push({ ll, name: nm(t), icon: t.amenity === 'school' || t.amenity === 'college' ? 'school' : t.amenity === 'place_of_worship' ? ({ hindu: 'temple', muslim: 'mosque', christian: 'church' }[t.religion] || 'building') : /hospital|clinic/.test(t.amenity || '') ? 'hospital' : 'building' });
+  });
+  // join pieces of the same road that touch end to end
+  const key = p => p[0].toFixed(7) + ',' + p[1].toFixed(7); let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < ways.length; i++) for (let j = i + 1; j < ways.length; j++) {
+      const A = ways[i], B = ways[j]; if (A.name !== B.name || A.cls !== B.cls) continue;
+      const a0 = key(A.pts[0]), a1 = key(A.pts[A.pts.length - 1]), b0 = key(B.pts[0]), b1 = key(B.pts[B.pts.length - 1]); let pts = null;
+      if (a1 === b0) pts = A.pts.concat(B.pts.slice(1)); else if (a1 === b1) pts = A.pts.concat(B.pts.slice().reverse().slice(1));
+      else if (a0 === b1) pts = B.pts.concat(A.pts.slice(1)); else if (a0 === b0) pts = B.pts.slice().reverse().concat(A.pts.slice(1));
+      if (pts) { A.pts = pts; ways.splice(j, 1); merged = true; break outer; }
+    }
+  }
+  const cp = p => { const c = map.latLngToContainerPoint(p); return [c.x, c.y]; };
+  const inFr = c => c[0] >= fr.x && c[0] <= fr.x + fr.w && c[1] >= fr.y && c[1] <= fr.y + fr.h;
+  const k = W / fr.w, longest = {};
+  ways = ways.map(w => { const c = w.pts.map(cp), idx = dpIdx(c, 1.5); w.pts = idx.map(i => w.pts[i]); w.len = lineLen(clipLine(c.map(q => [(q[0] - fr.x) * k, (q[1] - fr.y) * k])).flat()); return w; }).filter(w => w.len > 4);
+  ways.forEach(w => { if (w.name && (!longest[w.name] || longest[w.name].len < w.len)) longest[w.name] = w; });
+  state.items = state.items.filter(i => !i.auto);
+  ways.forEach(w => state.items.push({ id: uid(), kind: 'road', auto: true, pts: w.pts, name: w.name, cls: w.cls, showName: w.cls !== 'path' && (!w.name || longest[w.name] === w) }));
+  const ctr = [fr.x + fr.w / 2, fr.y + fr.h / 2], seen = {};
+  pois.map(p => (p.c = cp(p.ll), p)).filter(p => inFr(p.c) && !seen[p.name] && (seen[p.name] = 1)).sort((x, y) => Math.hypot(x.c[0] - ctr[0], x.c[1] - ctr[1]) - Math.hypot(y.c[0] - ctr[0], y.c[1] - ctr[1])).slice(0, 6)
+    .forEach(p => state.items.push({ id: uid(), kind: 'landmark', auto: true, pts: [p.ll], name: p.name, icon: p.icon }));
+  save(); renderItems(); renderMap();
+  toast(ways.length ? `Found ${ways.length} road(s). Check the names in "Items", delete what you do not need, and add anything missing.` : 'No roads found here in OpenStreetMap. Draw them with the Road tool, or trace a screenshot.', 8000);
+}
+$('#auto').onclick = autoDetect;
+
+/* ---------- screenshot mode ---------- */
+$('#shot').onclick = () => { if (state.items.length && !confirm('Tracing a screenshot starts a fresh drawing. Roads and marks already drawn on the live map will be removed. Continue?')) return; $('#shotf').value = ''; $('#shotf').click(); };
+$('#shotf').onchange = e => {
+  const f = e.target.files[0]; if (!f) return; const img = new Image();
+  img.onload = () => {
+    const s = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    state.image = { url: c.toDataURL('image/jpeg', 0.82), w: c.width, h: c.height }; state.mode = 'image'; state.items = []; state.snap = {}; state.offsets = {}; URL.revokeObjectURL(img.src);
+    save(); renderItems(); makeMap(); toast('Screenshot loaded. Move and zoom it so the area you want sits inside the red frame, then trace the plot and roads. North is taken as up.', 9000);
+  };
+  img.src = URL.createObjectURL(f);
+};
+$('#live').onclick = () => { if (state.items.length && !confirm('Going back to the live map removes what you traced on the screenshot. Continue?')) return; state.mode = 'live'; state.image = null; state.items = []; state.snap = {}; state.offsets = {}; save(); renderItems(); makeMap(); };
+
+/* ---------- Word (.docx) export ---------- */
+const EMU = 12700, E = n => Math.round(n * EMU);
+function wRun(text, o) {
+  o = o || {}; const f = esc(state.settings.font || 'Nirmala UI'), sz = Math.round((o.size || 12) * 2);
+  return `<w:r><w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${f}" w:cs="${f}"/>${o.bold ? '<w:b/><w:bCs/>' : ''}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>${o.u ? '<w:u w:val="single"/>' : ''}</w:rPr>${o.tab ? '<w:tab/>' : ''}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+}
+function wPara(runs, o) { o = o || {}; return `<w:p><w:pPr>${o.tabs ? `<w:tabs>${o.tabs.map(t => `<w:tab w:val="${t[1] || 'left'}" w:pos="${t[0]}"/>`).join('')}</w:tabs>` : ''}<w:spacing w:before="${o.before || 0}" w:after="${o.after || 0}"/>${o.jc ? `<w:jc w:val="${o.jc}"/>` : ''}</w:pPr>${runs}</w:p>`; }
+function wShape(p, nid) {
+  const id = nid(), nv = `<wps:cNvPr id="${id}" name="${esc(p.name || 'Shape')} ${id}"/>`;
+  const ln = (color, w, extra) => color ? `<a:ln w="${E(w)}" cap="flat"><a:solidFill><a:srgbClr val="${color.slice(1)}"/></a:solidFill>${extra || ''}<a:round/>${p.arrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ''}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
+  if (p.t === 'line' || p.t === 'poly') {
+    const xs = p.pts.map(q => q[0]), ys = p.pts.map(q => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), cx = Math.max(1, E(Math.max(...xs) - x0)), cy = Math.max(1, E(Math.max(...ys) - y0));
+    const pt = q => `<a:pt x="${E(q[0] - x0)}" y="${E(q[1] - y0)}"/>`;
+    const path = `<a:moveTo>${pt(p.pts[0])}</a:moveTo>` + p.pts.slice(1).map(q => `<a:lnTo>${pt(q)}</a:lnTo>`).join('') + (p.t === 'poly' ? '<a:close/>' : '');
+    const dash = p.dash === 'dot' ? '<a:prstDash val="sysDot"/>' : p.dash === 'dashdot' ? '<a:prstDash val="lgDashDot"/>' : '';
+    return `<wps:wsp>${nv}<wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="${E(x0)}" y="${E(y0)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${cx}" h="${cy}"${p.t === 'line' ? ' fill="none"' : ''}>${path}</a:path></a:pathLst></a:custGeom>` +
+      (p.t === 'poly' ? `<a:solidFill><a:srgbClr val="${p.fill.slice(1)}"/></a:solidFill>${ln(p.stroke, p.w)}` : `<a:noFill/>${ln(p.color, p.w, dash)}`) + `</wps:spPr><wps:bodyPr/></wps:wsp>`;
+  }
+  if (p.t === 'circle') return `<wps:wsp>${nv}<wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="${E(p.cx - p.r)}" y="${E(p.cy - p.r)}"/><a:ext cx="${E(p.r * 2)}" cy="${E(p.r * 2)}"/></a:xfrm><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${p.fill.slice(1)}"/></a:solidFill>${ln(p.stroke, p.w)}</wps:spPr><wps:bodyPr/></wps:wsp>`;
+  const tb = (x, y, w, h, rot, body, bp) => `<wps:wsp>${nv}<wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ''}><a:off x="${E(x)}" y="${E(y)}"/><a:ext cx="${E(w)}" cy="${E(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent>${body}</w:txbxContent></wps:txbx>${bp}</wps:wsp>`;
+  if (p.t === 'text') { const w = p.w * 1.2 + 6, h = p.size * 1.55; return tb(p.x - w / 2, p.y - h / 2, w, h, p.rot, wPara(wRun(p.text, { size: p.size, bold: p.bold }), { jc: 'center' }), '<wps:bodyPr rot="0" vert="horz" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" anchorCtr="0"><a:noAutofit/></wps:bodyPr>'); }
+  if (p.t === 'box') return tb(p.x, p.y, p.w, p.h, 0, p.paras.map(a => wPara(wRun(a.text, a), { after: 60 })).join(''), '<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="36000" tIns="18000" rIns="36000" bIns="18000" anchor="t" anchorCtr="0"><a:noAutofit/></wps:bodyPr>');
+  return '';
+}
+function buildDocumentXml() {
+  const F = state.form, prims = []; buildSketch().forEach(p => p.t === 'group' ? prims.push(...p.kids.map(k => Object.assign({ name: k.t === 'box' ? 'Boundaries' : 'Label' }, k))) : prims.push(p));
+  let n = 2; const shapes = prims.map(p => wShape(p, () => n++)).join('');
+  const A = 'http://schemas.openxmlformats.org/drawingml/2006/main', cx = E(W), cy = E(H);
+  const drawing = `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="Site sketch"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${A}"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/><a:chOff x="0" y="0"/><a:chExt cx="${cx}" cy="${cy}"/></a:xfrm></wpg:grpSpPr>${shapes}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const TW = 10300, C1 = 5600, C2 = TW - C1;
+  const tc = (w, body, o) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o && o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o && o.vm ? `<w:vMerge${o.vm === 'r' ? ' w:val="restart"' : ''}/>` : ''}</w:tcPr>${body}</w:tc>`;
+  const tr = (cells, h) => `<w:tr>${h ? `<w:trPr><w:trHeight w:val="${h}"/></w:trPr>` : ''}${cells}</w:tr>`;
+  const kv = (k, v, pos) => wPara(wRun(k) + wRun(': ' + (v || ''), { tab: true }), { tabs: [[pos || 1500]], before: 20, after: 20 });
+  const owners = (F.owners || '').split(/\r?\n/).map(l => wPara(wRun(l), { before: 20, after: 20 })).join('') || wPara('');
+  const rows =
+    tr(tc(TW, wPara(wRun('നം : ' + (F.no || '')) + wRun('ലൊക്കേഷൻ മാപ്പ്', { bold: true, size: 18, tab: true }), { tabs: [[TW / 2, 'center']], before: 60, after: 60 }), { span: 2 })) +
+    tr(tc(C1, kv('ജില്ല', F.district) + kv('താലൂക്ക്', F.taluk) + kv('വില്ലേജ്', F.village)) + tc(C2, kv('ബ്ലോക്ക്', F.block, 1700) + kv('റിസ നം', F.resurvey, 1700) + kv('വിസ്തീർണ്ണം', F.area, 1700))) +
+    tr(tc(C1, owners, { vm: 'r' }) + tc(C2, kv('DOC NO', F.docno, 1300))) +
+    tr(tc(C1, wPara(''), { vm: 'c' }) + tc(C2, kv('DTD', F.date, 1300))) +
+    tr(tc(C1, wPara(''), { vm: 'c' }) + tc(C2, kv('SRO', F.sro, 1300))) +
+    tr(tc(TW, wPara(drawing, { jc: 'center', before: 40, after: 40 }), { span: 2 }), Math.round(H * 20) + 100) +
+    tr(tc(TW, kv('ഹാജരാക്കേണ്ട ഓഫീസിന്റെ പേര്', F.office, 4600), { span: 2 }));
+  const b = s => `<w:${s} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`;
+  const pg = state.settings.page === 'Letter' ? [12240, 15840] : [11906, 16838];
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body><w:tbl><w:tblPr><w:tblW w:w="${TW}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="${C1}"/><w:gridCol w:w="${C2}"/></w:tblGrid>${rows}</w:tbl>${wPara('')}<w:sectPr><w:pgSz w:w="${pg[0]}" w:h="${pg[1]}"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+}
+async function buildDocx() {
+  const f = esc(state.settings.font || 'Nirmala UI'), zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${f}" w:cs="${f}"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-IN" w:bidi="ml-IN"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
+  zip.file('word/document.xml', buildDocumentXml());
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE' });
+}
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+$('#dl').onclick = async () => {
+  if (document.body.dataset.tab === 'map') capture();
+  if (!state.items.length && !confirm('Nothing is marked on the map yet. Download the form with an empty sketch?')) return;
+  const nm = (state.form.no || state.form.village || 'map').replace(/[\\/:*?"<>|]+/g, '-');
+  try { download(await buildDocx(), `Location Map - ${nm}.docx`); } catch (e) { alert('Could not create the Word file: ' + e.message); }
+};
+
+/* ---------- project files ---------- */
+$('#new').onclick = () => { if (!confirm('Start a new map? The current one will be cleared (district, taluk, village and SRO are kept).')) return; state = blank(state); save(); renderForm(); renderItems(); makeMap(); setTab('map'); };
+$('#savep').onclick = () => download(new Blob([JSON.stringify(state)], { type: 'application/json' }), `Location Map - ${(state.form.no || 'project').replace(/[\\/:*?"<>|]+/g, '-')}.json`);
+$('#openp').onclick = () => { $('#openf').value = ''; $('#openf').click(); };
+$('#openf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const s = JSON.parse(await f.text()); if (!s.items || !s.form) throw 0; state = Object.assign(blank(), s); save(); renderForm(); renderItems(); makeMap(); } catch (x) { alert('This is not a Location Map project file.'); } };
+
+/* ---------- tabs ---------- */
+function setTab(t) {
+  const cur = document.body.dataset.tab; if (cur === 'map' && t !== 'map') { cancelDraw(); capture(); }
+  if (t === 'details' && window.innerWidth >= 900) t = 'map';
+  document.body.dataset.tab = t; document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  if (t === 'map' && map) { placeFrame(); map.invalidateSize(); }
+  if (t === 'sketch') renderSketch();
+}
+document.querySelectorAll('.tabbtn').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+/* ---------- start ---------- */
+renderForm(); renderItems(); setTab('map'); makeMap();
+window.__app = { buildDocx, capture, makeMap, renderItems, get state() { return state; }, get map() { return map; } };
+</script>
+</body>
+</html>
